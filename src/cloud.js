@@ -27,12 +27,9 @@ export async function signIn(login, password) {
     if (!error.status || error.status >= 500) throw Error('Сервис входа временно недоступен.')
     throw Error('Неверный логин или пароль.')
   }
-  if (data.user?.app_metadata?.catalog_editor !== true) {
-    await signOut()
-    throw Error('У этой учётной записи нет права изменять каталог.')
-  }
+  const editor = data.user?.app_metadata?.catalog_editor === true
   try {
-    return { login: name, data: await readCatalog() }
+    return { login: name, editor, data: await readCatalog() }
   } catch (err) {
     await signOut()
     throw err

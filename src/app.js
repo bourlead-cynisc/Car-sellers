@@ -91,6 +91,7 @@ function draw() {
   $('#brand').innerHTML = options('brands', filter.brand_id, 'Все марки')
   $('#body').innerHTML = options('body_types', filter.body_type_id, 'Все кузова')
   $('#q').value = filter.q || ''
+  document.body.classList.toggle('viewer', session?.editor === false)
   $('#login').innerHTML = session ? icon('LogOut') + esc(session.login) : icon('LogIn') + 'Войти'
   $('#status').hidden = !session && !offline
   $('#status').textContent =
@@ -98,7 +99,7 @@ function draw() {
       ? 'Нет связи с общей базой. Показана исходная копия каталога.'
       : session?.editor
         ? 'Изменения сохраняются в общей базе данных.'
-        : 'Деморежим. Изменения действуют до выхода или перезагрузки.'
+        : session?.editor === false ? 'Только просмотр' : 'Деморежим. Изменения действуют до выхода или перезагрузки.'
   render()
 }
 function render() {
@@ -262,7 +263,7 @@ function access(next = () => modal.close()) {
       '<button class="wide" type="button" id="demo">' +
       icon('User') +
       'Открыть деморежим</button>' +
-      '<p class="note">После входа изменения сохраняются на всех устройствах. В деморежиме они видны только до перезагрузки страницы.</p>',
+      '<p class="note">У редактора изменения сохраняются на всех устройствах. В деморежиме они видны только до перезагрузки страницы.</p>',
     null,
     async ({ login, password }) => {
       modal.querySelector('[name=password]').value = ''
@@ -271,9 +272,10 @@ function access(next = () => modal.close()) {
       db.close()
       db = live
       offline = false
-      session = { login: account.login, editor: true }
+      session = { login: account.login, editor: account.editor }
       reset()
-      next()
+      if (account.editor) next()
+      else modal.close()
     },
   )
   $('#demo').onclick = () => {
@@ -284,6 +286,7 @@ function access(next = () => modal.close()) {
 }
 function change(key, id = null, after = () => modal.close()) {
   return async (values) => {
+    if (!session || session.editor === false) throw Error('Только просмотр')
     const copy = openCatalog(SQL, table, db.dump())
     let live = copy
     let stale = false
@@ -398,6 +401,7 @@ function filters() {
   }
 }
 function add() {
+  if (session?.editor === false) return
   if (!session) return access(add)
   const fields = Object.entries(ranges)
     .map(
@@ -427,6 +431,7 @@ function add() {
   )
 }
 function removeCar(id) {
+  if (session?.editor === false) return
   if (!session) return access(() => removeCar(id))
   const car = db.search().find((r) => r.id === id)
   if (!car) return dialog('Запись уже удалена', '<p>Каталог обновлён.</p>')
@@ -481,13 +486,13 @@ function books(key = 'brands') {
       '</div><div class="list">' +
       (list || '<p>Пока нет значений</p>') +
       '</div><p class="note">Удалить можно только значения, которые не используются в каталоге.</p>' +
-      (session
+      (session?.editor === false ? '' : session
         ? '<div class="inline"><input name="name" required aria-label="Название" maxlength="120" placeholder="Новое значение"><button class="primary" type="submit">' +
           icon('Plus') +
           'Добавить</button></div>'
         : '<button type="button" id="manage">Войти для изменений</button>'),
     null,
-    session ? change(key, null, again) : null,
+    session && session.editor !== false ? change(key, null, again) : null,
   )
   if (!session) $('#manage').onclick = () => access(again)
   $('.tabs').onclick = (e) => {
@@ -496,7 +501,7 @@ function books(key = 'brands') {
   }
   $('.list').onclick = (e) => {
     const id = +e.target.closest('button')?.dataset.id
-    if (!id) return
+    if (!id || session?.editor === false) return
     if (!session) return access(again)
     const r = db.entries(key).find((r) => r.id === id)
     dialog('Удалить значение?', '<p>' + esc(r.name) + '</p>', 'Удалить', change(key, id, again), again)
@@ -542,13 +547,13 @@ async function start() {
     session
       ? dialog(
           'Выйти из каталога?',
-          session.editor
+          session.editor === false ? '<p>Для просмотра каталога вход не требуется.</p>' : session.editor
             ? '<p>Изменения останутся в общей базе. Для редактирования потребуется снова войти.</p>'
             : '<p>Демонстрационные изменения будут сброшены.</p>',
           'Выйти',
           async () => {
             try {
-              if (session.editor) await signOut()
+              if (session.editor !== undefined) await signOut()
             } finally {
               location.reload()
             }

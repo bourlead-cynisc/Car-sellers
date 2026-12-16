@@ -121,7 +121,16 @@ test('password login saves only one new record and sign out clears the session',
 test('unprivileged account cannot write, including with editable profile flag', async ({ page }) => {
   await fakeAuth(page, false)
   await login(page, 'tester')
-  await expect(page.getByRole('alert')).toContainText('нет права')
+  await expect(page.locator('#login')).toHaveText('tester')
+  await expect(page.locator('#status')).toHaveText('Только просмотр')
+  await expect(page.locator('#add')).toBeHidden()
+  await expect(page.locator('.remove:visible')).toHaveCount(0)
+  await click(page, 'Справочники')
+  await expect(page.locator('dialog .record').first()).toBeVisible()
+  await expect(page.locator('dialog .remove:visible, dialog input[name=name]')).toHaveCount(0)
+  await click(page, 'Закрыть')
+  await click(page, 'tester')
+  await click(page, 'Выйти')
   await expect(page.locator('#login')).toHaveText('Войти')
 })
 test('mobile layout, wrong password and cleared input', async ({ page }) => {

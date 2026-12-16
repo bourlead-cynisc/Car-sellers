@@ -730,3 +730,9 @@ legend {
 .credentials input {
   font-size: 16px;
 }
+
+.viewer #add,
+.viewer #del,
+.viewer .remove {
+  display: none;
+}
