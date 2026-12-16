@@ -25,22 +25,57 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run check
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: github.ref == 'refs/heads/main'
         with:
-          path: dist
+          name: site
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
   deploy:
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     permissions:
+      contents: write
       pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+      - uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: published
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
+      - name: Publish tested build to gh-pages
+        working-directory: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s ../site/index.html && test -s ../site/catalog.sqlite
+          rm -f app-*.css app-*.js
+          cp -R ../site/. .
+          touch .nojekyll
+          echo "$GITHUB_SHA" > version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish CarSellers ${GITHUB_SHA:0:7}"
+            git push origin HEAD:gh-pages
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+      - name: Check published version
+        run: |
+          site="https://bourlead-cynisc.github.io/Car-sellers/"
+          for attempt in {1..48}; do
+            if [[ "$(curl -fsS --max-time 8 "${site}version.txt?v=$GITHUB_SHA-$attempt")" == "$GITHUB_SHA" ]]; then
+              echo "[Open CarSellers]($site) · \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 7
+          done
+          exit 1
