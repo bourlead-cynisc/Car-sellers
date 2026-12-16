@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' https://api.github.com; script-src 'self' 'wasm-unsafe-eval'; form-action 'none'; base-uri 'none'; object-src 'none'"
+    />
+    <title>CarSellers</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="wordmark" href="./"><img src="assets/mark.svg" alt="" />CarSellers</a>
+        <nav>
+          <button id="home" class="selected"><i data-icon="CarFront"></i>Каталог</button>
+          <button id="books"><i data-icon="BookOpen"></i>Справочники</button>
+        </nav>
+        <button id="login"><i data-icon="LogIn"></i>Войти</button>
+      </div>
+    </header>
+    <main class="wrap" hidden>
+      <div id="status" hidden></div>
+      <section class="hero">
+        <h1></h1>
+        <div id="stats"></div>
+        <button id="add" class="primary"><i data-icon="Plus"></i>Добавить авто</button>
+      </section>
+      <section aria-label="Поиск и фильтры">
+        <div class="tools">
+          <label class="search"
+            ><i data-icon="Search"></i
+            ><input
+              id="q"
+              type="search"
+              placeholder="Поиск по марке или модели"
+              aria-label="Поиск по марке или модели"
+              maxlength="120"
+          /></label>
+          <select id="brand" aria-label="Марка"></select>
+          <select id="body" aria-label="Кузов"></select>
+          <button id="filters"><i data-icon="SlidersHorizontal"></i>Все фильтры</button>
+        </div>
+        <div id="chips"></div>
+      </section>
+      <div class="results">
+        <h2>Автомобили <span id="count" aria-live="polite"></span></h2>
+        <select id="sort" aria-label="Сортировка">
+          <option value="id">По умолчанию</option>
+          <option value="name">По названию</option>
+          <option value="price">Сначала дешевле</option>
+          <option value="-price">Сначала дороже</option>
+          <option value="-year">Сначала новее</option>
+          <option value="year">Сначала старше</option>
+        </select>
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Марка и модель</th>
+              <th>Год</th>
+              <th>Кузов</th>
+              <th>Двигатель</th>
+              <th>КПП</th>
+              <th>Цена</th>
+              <th aria-label="Действия"></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="empty" hidden>
+          <h3>Ничего не найдено</h3>
+          <button id="reset">Сбросить фильтры</button>
+        </div>
+        <div id="pages"></div>
+      </div>
+    </main>
+    <p id="loading" role="status">Загрузка каталога…</p>
+    <dialog aria-labelledby="heading"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
