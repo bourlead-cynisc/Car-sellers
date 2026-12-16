@@ -736,3 +736,16 @@ legend {
 .viewer .remove {
   display: none;
 }
+
+[hidden], .locked header, .locked main, .locked .close {
+  display: none !important;
+}
+.locked dialog {
+  width: min(415px, 92vw);
+}
+.locked .head {
+  margin-bottom: 0;
+}
+.locked dialog::backdrop {
+  background: radial-gradient(ellipse at top, #283242, #090b10 72%);
+}

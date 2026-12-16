@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import table from '../db/table.json' with { type: 'json' }
-import data from '../db/catalog.json' with { type: 'json' }
+import data from './fixture.js'
 import cloud from '../db/cloud.json' with { type: 'json' }
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const click = (page, name) => button(page, name).click()
@@ -12,9 +12,12 @@ test.beforeEach(async ({ page }) => {
   })
   await page.goto('./')
   await expect(page.locator('h1')).toHaveText(table.title)
-  await expect(page.locator('#count')).toHaveText(String(data.cars.length))
+  await expect(page.getByLabel('Логин')).toBeVisible()
 })
 test('search, clear and validate range', async ({ page }) => {
+  await fakeAuth(page, false)
+  await login(page, 'tester')
+  await expect(page.locator('#count')).toHaveText(String(data.cars.length))
   expect(await page.locator('.wordmark img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
   await page.locator('#q').fill('q'.repeat(120))
   await expect(page.locator('#empty')).toBeVisible()
@@ -30,41 +33,15 @@ test('search, clear and validate range', async ({ page }) => {
     String(data.cars.filter((c) => c.year >= 2025 && c.year <= 2030).length),
   )
 })
-test('guest requires login, demo CRUD is isolated and escaped', async ({ page }) => {
-  await click(page, 'Добавить авто')
-  await click(page, 'Открыть деморежим')
-  for (const [k, v] of Object.entries({
-    brands: 'brand_id',
-    body_types: 'body_type_id',
-    transmission_types: 'transmission_type_id',
-    engine_types: 'engine_type_id',
-  })) {
-    if (!data[k].length) {
-      await expect(page.locator('[name=' + v + '] option')).toHaveCount(1)
-      return
-    }
-    await page.locator('[name=' + v + ']').selectOption({ index: 1 })
-  }
-  await page.locator('[name=name]').fill('<strong>Demo</strong>')
-  await page.locator('[name=price]').fill('222,50')
-  await click(page, 'Добавить')
-  await expect(page.locator('#count')).toHaveText(String(data.cars.length + 1))
-  await expect(page.locator('tbody strong')).toHaveCount(0)
-  await page.locator('.car').last().click()
-  await expect(page.locator('#heading')).toContainText('<strong>Demo</strong>')
-  await click(page, 'Удалить запись')
-  await click(page, 'Удалить')
-  await expect(page.locator('#count')).toHaveText(String(data.cars.length))
-  await click(page, 'Справочники')
-  await page.locator('[name=name]').fill('Demo ' + Date.now())
-  await click(page, 'Добавить')
-  await expect(page.locator('.list .record')).toHaveCount(data.brands.length + 1)
-  await page.reload()
-  await click(page, 'Справочники')
-  await expect(page.locator('.list .record')).toHaveCount(data.brands.length)
+test('locked until login, no public snapshot or demo', async ({ page }) => {
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel('Логин')).toBeVisible()
+  await expect(page.locator('main')).toBeHidden()
+  await expect(page.locator('tbody tr, #demo')).toHaveCount(0)
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('/rest/v1/')))).toBe(false)
+  expect((await page.request.get('./catalog.sqlite')).status()).toBe(404)
 })
 async function login(page, name) {
-  await click(page, 'Войти')
   await page.getByLabel('Логин').fill(name)
   await page.getByLabel('Пароль').fill('mock-input')
   await click(page.locator('dialog'), 'Войти')
@@ -113,10 +90,8 @@ test('password login saves only one new record and sign out clears the session',
   await click(page, 'Закрыть')
   await click(page, 'tester')
   await click(page, 'Выйти')
-  await expect(page.locator('#login')).toHaveText('Войти')
-  await click(page, 'Справочники')
-  await expect(page.locator('.record')).toHaveCount(data.brands.length + 1)
-  await expect(page.locator('#manage')).toBeVisible()
+  await expect(page.getByLabel('Логин')).toBeVisible()
+  await expect(page.locator('tbody tr')).toHaveCount(0)
 })
 test('unprivileged account cannot write, including with editable profile flag', async ({ page }) => {
   await fakeAuth(page, false)
@@ -131,7 +106,7 @@ test('unprivileged account cannot write, including with editable profile flag', 
   await click(page, 'Закрыть')
   await click(page, 'tester')
   await click(page, 'Выйти')
-  await expect(page.locator('#login')).toHaveText('Войти')
+  await expect(page.getByLabel('Логин')).toBeVisible()
 })
 test('mobile layout, wrong password and cleared input', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
@@ -143,11 +118,12 @@ test('mobile layout, wrong password and cleared input', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Неверный логин или пароль')
   await expect(page.locator('[name=password]')).toHaveValue('')
 })
-test('database unavailable shows a clearly labeled snapshot', async ({ page }) => {
+test('database unavailable keeps catalog locked', async ({ page }) => {
   await page.route(cloud.url + '/rest/v1/rpc/catalog_snapshot', (r) =>
     r.fulfill({ status: 403, json: { message: 'Offline' } }),
   )
-  await page.reload()
-  await expect(page.locator('#status')).toContainText('Нет связи')
-  await expect(page.locator('#count')).toHaveText(String(data.cars.length))
+  await fakeAuth(page, true)
+  await login(page, 'tester')
+  await expect(page.getByRole('alert')).toContainText('недоступна')
+  await expect(page.locator('main')).toBeHidden()
 })

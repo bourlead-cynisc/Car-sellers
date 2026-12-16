@@ -55,8 +55,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -s ../site/index.html && test -s ../site/catalog.sqlite
-          rm -f app-*.css app-*.js
+          test -s ../site/index.html && test ! -e ../site/catalog.sqlite
+          rm -f catalog.sqlite app-*.css app-*.js
           cp -R ../site/. .
           touch .nojekyll
           echo "$GITHUB_SHA" > version.txt

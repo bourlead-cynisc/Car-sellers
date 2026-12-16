@@ -27,8 +27,9 @@ export async function signIn(login, password) {
     if (!error.status || error.status >= 500) throw Error('Сервис входа временно недоступен.')
     throw Error('Неверный логин или пароль.')
   }
-  const editor = data.user?.app_metadata?.catalog_editor === true
   try {
+    const editor = data.user?.app_metadata?.catalog_editor
+    if (typeof editor !== 'boolean') throw Error('Нет доступа к каталогу.')
     return { login: name, editor, data: await readCatalog() }
   } catch (err) {
     await signOut()

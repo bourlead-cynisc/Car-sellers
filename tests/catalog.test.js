@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import initSqlJs from 'sql.js'
 import { openCatalog, refs, number } from '../src/catalog.js'
-import data from '../db/catalog.json' with { type: 'json' }
+import data from './fixture.js'
 import table from '../db/table.json' with { type: 'json' }
 const SQL = await initSqlJs()
 const sample = {
@@ -23,7 +23,7 @@ const fixture = {
   transmission_types: [{ id: 1, name: 'Автоматическая' }],
 }
 const fresh = () => openCatalog(SQL, table, fixture)
-test('Git data survives SQLite round trip', () => {
+test('Test data survives SQLite round trip', () => {
   const db = openCatalog(SQL, table, data)
   assert.deepEqual(db.dump(), data)
   const clone = openCatalog(SQL, table, db.export())

@@ -1,4 +1,5 @@
-import data from './catalog.json' with { type: 'json' }
+import { readFileSync } from 'node:fs'
+const data = JSON.parse(readFileSync(0, 'utf8'))
 const quote = (v) =>
   v == null ? 'NULL' : typeof v === 'string' ? "'" + v.replaceAll("'", "''") + "'" : String(v)
 for (const name of ['brands', 'engine_types', 'transmission_types', 'body_types', 'cars']) {

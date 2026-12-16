@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="app.css" />
     <script defer src="app.js"></script>
   </head>
-  <body>
+  <body class="locked">
     <header>
       <div class="wrap bar">
         <a class="wordmark" href="./"><img src="assets/mark.svg" alt="" />CarSellers</a>
@@ -21,7 +21,7 @@
           <button id="home" class="selected"><i data-icon="CarFront"></i>Каталог</button>
           <button id="books"><i data-icon="BookOpen"></i>Справочники</button>
         </nav>
-        <button id="login"><i data-icon="LogIn"></i>Войти</button>
+        <button id="login"></button>
       </div>
     </header>
     <main class="wrap" hidden>
@@ -81,7 +81,7 @@
         <div id="pages"></div>
       </div>
     </main>
-    <p id="loading" role="status">Загрузка каталога…</p>
+    <p id="loading" role="status">Загрузка…</p>
     <dialog aria-labelledby="heading"></dialog>
     <div id="toast" role="status" hidden></div>
   </body>

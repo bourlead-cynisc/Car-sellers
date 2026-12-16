@@ -1,10 +1,5 @@
 import { build } from 'esbuild'
 import { rmSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, cpSync } from 'node:fs'
-import initSqlJs from 'sql.js'
-import { openCatalog } from './src/catalog.js'
-import table from './db/table.json' with { type: 'json' }
-import data from './db/catalog.json' with { type: 'json' }
-import assert from 'node:assert/strict'
 const { url, key } = JSON.parse(readFileSync('db/cloud.json', 'utf8'))
 if (
   !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) &&
@@ -12,12 +7,8 @@ if (
 )
   throw Error('Invalid Supabase origin')
 if (!/^sb_publishable_[a-zA-Z0-9_-]+$/.test(key)) throw Error('Only publishable Supabase keys may be bundled')
-const catalog = openCatalog(await initSqlJs(), table, data)
-assert.deepEqual(catalog.dump(), data, 'Database must round-trip without changes')
 rmSync('dist', { recursive: true, force: true })
 mkdirSync('dist')
-writeFileSync('dist/catalog.sqlite', catalog.export())
-catalog.close()
 cpSync('assets', 'dist/assets', { recursive: true })
 copyFileSync('node_modules/sql.js/dist/sql-wasm-browser.wasm', 'dist/sql-wasm-browser.wasm')
 for (const part of ['latin', 'cyrillic'])

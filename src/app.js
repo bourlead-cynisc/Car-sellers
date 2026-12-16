@@ -4,7 +4,6 @@ import {
   createElement,
   CarFront,
   BookOpen,
-  LogIn,
   LogOut,
   Plus,
   Search,
@@ -13,7 +12,6 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  User,
   LockKeyhole,
 } from 'lucide'
 import { refs, openCatalog } from './catalog.js'
@@ -24,7 +22,6 @@ const $ = (s) => document.querySelector(s)
 const icons = {
   CarFront,
   BookOpen,
-  LogIn,
   LogOut,
   Plus,
   Search,
@@ -33,7 +30,6 @@ const icons = {
   X,
   ChevronLeft,
   ChevronRight,
-  User,
   LockKeyhole,
 }
 const esc = (s) =>
@@ -48,7 +44,6 @@ const plural = (n, forms) => n + ' ' + forms[new Intl.PluralRules('ru').select(n
 const modal = $('dialog')
 let SQL,
   db,
-  offline = false,
   session,
   filter = {},
   page = 1,
@@ -92,14 +87,9 @@ function draw() {
   $('#body').innerHTML = options('body_types', filter.body_type_id, 'Все кузова')
   $('#q').value = filter.q || ''
   document.body.classList.toggle('viewer', session?.editor === false)
-  $('#login').innerHTML = session ? icon('LogOut') + esc(session.login) : icon('LogIn') + 'Войти'
-  $('#status').hidden = !session && !offline
-  $('#status').textContent =
-    offline && !session
-      ? 'Нет связи с общей базой. Показана исходная копия каталога.'
-      : session?.editor
-        ? 'Изменения сохраняются в общей базе данных.'
-        : session?.editor === false ? 'Только просмотр' : 'Деморежим. Изменения действуют до выхода или перезагрузки.'
+  $('#login').innerHTML = icon('LogOut') + esc(session.login)
+  $('#status').hidden = false
+  $('#status').textContent = session.editor ? 'Изменения сохраняются в общей базе данных.' : 'Только просмотр'
   render()
 }
 function render() {
@@ -250,68 +240,53 @@ modal.onclose = () => {
   if (!modal.open) modal.replaceChildren()
 }
 modal.oncancel = (e) => {
-  if (pending) e.preventDefault()
+  if (pending || !session) e.preventDefault()
 }
-function access(next = () => modal.close()) {
+function access(message = '') {
+  document.body.classList.add('locked')
   dialog(
-    'Вход в каталог',
-    '<div class="credentials"><label>Логин<input name="login" required autocomplete="username" maxlength="32" autocapitalize="none" spellcheck="false" autofocus></label>' +
+    'CarSellers',
+    '<p>Войдите, чтобы открыть каталог автомобилей.</p>' +
+      '<div class="credentials"><label>Логин<input name="login" required autocomplete="username" maxlength="32" autocapitalize="none" spellcheck="false" autofocus></label>' +
       '<label>Пароль<input type="password" name="password" required autocomplete="current-password"></label></div>' +
-      '<button class="primary wide" type="submit">' +
-      icon('LockKeyhole') +
-      'Войти</button>' +
-      '<button class="wide" type="button" id="demo">' +
-      icon('User') +
-      'Открыть деморежим</button>' +
-      '<p class="note">У редактора изменения сохраняются на всех устройствах. В деморежиме они видны только до перезагрузки страницы.</p>',
+      '<button class="primary wide" type="submit">' + icon('LockKeyhole') + 'Войти</button>',
     null,
     async ({ login, password }) => {
       modal.querySelector('[name=password]').value = ''
       const account = await signIn(login, password)
-      const live = openCatalog(SQL, table, account.data)
-      db.close()
-      db = live
-      offline = false
+      db = openCatalog(SQL, table, account.data)
       session = { login: account.login, editor: account.editor }
       reset()
-      if (account.editor) next()
-      else modal.close()
+      document.body.classList.remove('locked')
+      $('main').hidden = false
+      modal.close()
     },
   )
-  $('#demo').onclick = () => {
-    session = { login: 'Деморежим' }
-    draw()
-    next()
-  }
+  modal.querySelector('[role=alert]').textContent = message
 }
 function change(key, id = null, after = () => modal.close()) {
   return async (values) => {
-    if (!session || session.editor === false) throw Error('Только просмотр')
+    if (!session?.editor) throw Error('Только просмотр')
     const copy = openCatalog(SQL, table, db.dump())
-    let live = copy
-    let stale = false
+    let live
     try {
       if (id != null) copy.remove(key, id)
       else if (key === 'cars') copy.addCar(values)
       else copy.addRef(key, values.name)
-      if (session.editor) {
-        let row
-        if (id == null) {
-          const { id: localId, ...payload } = copy.dump()[key].at(-1)
-          row = payload
-        }
-        await writeRow(key, id, row)
-        try {
-          live = openCatalog(SQL, table, await readCatalog())
-          copy.close()
-        } catch {
-          // A committed write must never be resubmitted after a failed refresh.
-          stale = true
-          offline = true
-          session = null
-          await signOut()
-        }
+      let row
+      if (id == null) {
+        const { id: localId, ...payload } = copy.dump()[key].at(-1)
+        row = payload
       }
+      await writeRow(key, id, row)
+      try {
+        live = openCatalog(SQL, table, await readCatalog())
+      } catch {
+        copy.close()
+        location.replace(location.pathname + '?saved=1')
+        return
+      }
+      copy.close()
     } catch (e) {
       copy.close()
       throw e
@@ -328,13 +303,8 @@ function change(key, id = null, after = () => modal.close()) {
       if (filter[col] && !db.entries(k).some((r) => r.id == filter[col])) delete filter[col]
     }
     draw()
-    if (stale) {
-      modal.close()
-      $('#status').textContent = 'Запись сохранена. Не удалось обновить каталог. Перезагрузите страницу.'
-      return
-    }
     after()
-    notify(session.editor ? 'Сохранено в общей базе' : 'Деморежим · изменения применены')
+    notify('Сохранено в общей базе')
   }
 }
 function select(k, required = false) {
@@ -401,8 +371,7 @@ function filters() {
   }
 }
 function add() {
-  if (session?.editor === false) return
-  if (!session) return access(add)
+  if (!session?.editor) return
   const fields = Object.entries(ranges)
     .map(
       ([k, label]) =>
@@ -431,8 +400,7 @@ function add() {
   )
 }
 function removeCar(id) {
-  if (session?.editor === false) return
-  if (!session) return access(() => removeCar(id))
+  if (!session?.editor) return
   const car = db.search().find((r) => r.id === id)
   if (!car) return dialog('Запись уже удалена', '<p>Каталог обновлён.</p>')
   dialog(
@@ -440,7 +408,7 @@ function removeCar(id) {
     '<p>' +
       esc(car.brand + ' ' + car.name) +
       ' будет удалён из ' +
-      (session.editor ? 'общей базы данных.' : 'демонстрационной базы.') +
+      'общей базы данных.' +
       '</p>',
     'Удалить',
     change('cars', id),
@@ -486,15 +454,14 @@ function books(key = 'brands') {
       '</div><div class="list">' +
       (list || '<p>Пока нет значений</p>') +
       '</div><p class="note">Удалить можно только значения, которые не используются в каталоге.</p>' +
-      (session?.editor === false ? '' : session
+      (session.editor
         ? '<div class="inline"><input name="name" required aria-label="Название" maxlength="120" placeholder="Новое значение"><button class="primary" type="submit">' +
           icon('Plus') +
           'Добавить</button></div>'
-        : '<button type="button" id="manage">Войти для изменений</button>'),
+        : ''),
     null,
-    session && session.editor !== false ? change(key, null, again) : null,
+    session.editor ? change(key, null, again) : null,
   )
-  if (!session) $('#manage').onclick = () => access(again)
   $('.tabs').onclick = (e) => {
     const k = e.target.closest('button')?.dataset.tab
     if (k) books(k)
@@ -502,7 +469,6 @@ function books(key = 'brands') {
   $('.list').onclick = (e) => {
     const id = +e.target.closest('button')?.dataset.id
     if (!id || session?.editor === false) return
-    if (!session) return access(again)
     const r = db.entries(key).find((r) => r.id === id)
     dialog('Удалить значение?', '<p>' + esc(r.name) + '</p>', 'Удалить', change(key, id, again), again)
   }
@@ -530,36 +496,24 @@ function detail(id) {
 }
 async function start() {
   document.querySelectorAll('i[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
-  const [engine, data] = await Promise.all([
-    initSqlJs(),
-    readCatalog().catch(async () => {
-      offline = true
-      const response = await fetch('./catalog.sqlite', { cache: 'no-store' })
-      if (!response.ok) throw Error('База не найдена')
-      return new Uint8Array(await response.arrayBuffer())
-    }),
-  ])
-  SQL = engine
-  db = openCatalog(SQL, table, data)
+  SQL = await initSqlJs()
   $('h1').textContent = table.title
   document.title = table.title + ' · CarSellers'
-  $('#login').onclick = () =>
-    session
-      ? dialog(
-          'Выйти из каталога?',
-          session.editor === false ? '<p>Для просмотра каталога вход не требуется.</p>' : session.editor
-            ? '<p>Изменения останутся в общей базе. Для редактирования потребуется снова войти.</p>'
-            : '<p>Демонстрационные изменения будут сброшены.</p>',
-          'Выйти',
-          async () => {
-            try {
-              if (session.editor !== undefined) await signOut()
-            } finally {
-              location.reload()
-            }
-          },
-        )
-      : access()
+  $('#login').onclick = () => dialog(
+    'Выйти из каталога?',
+    '<p>Для повторного доступа потребуется войти снова.</p>',
+    'Выйти',
+    async () => {
+      document.body.classList.add('locked')
+      modal.close()
+      db.close()
+      try {
+        await signOut()
+      } finally {
+        location.reload()
+      }
+    },
+  )
   $('#home').onclick = () => {
     reset()
     scrollTo(0, 0)
@@ -604,9 +558,10 @@ async function start() {
       draw()
     }
   }
-  draw()
   $('#loading').hidden = true
-  $('main').hidden = false
+  const saved = new URLSearchParams(location.search).has('saved')
+  if (saved) history.replaceState(null, '', location.pathname)
+  access(saved ? 'Запись сохранена. Войдите снова для обновления данных.' : '')
 }
 start().catch((e) => {
   console.error(e)
