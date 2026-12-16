@@ -10,11 +10,14 @@ const limits = { year: [1886, 2100], price: [0, 999999999999.99], volume: [0.01,
 export function checkTable({ name, title }) {
   if (
     typeof name !== 'string' ||
-    !/^[a-z][a-z0-9_]{0,62}$/.test(name) ||
-    name.startsWith('sqlite_') ||
-    keys.includes(name)
+    !/^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9_]{0,62}$/u.test(name) ||
+    new TextEncoder().encode(name).length > 63 ||
+    name.toLowerCase().startsWith('sqlite_') ||
+    keys.includes(name.toLowerCase())
   )
-    throw Error('Укажите уникальное имя таблицы латиницей в нижнем регистре.')
+    throw Error(
+      'Имя таблицы должно начинаться с буквы. Допускаются русские и латинские буквы, цифры и подчёркивания, до 63 байт. Имена справочников и префикс sqlite_ заняты.',
+    )
   if (typeof title !== 'string' || !title.trim() || title.length > 70) throw Error('Проверьте заголовок.')
 }
 export function normalize(value) {

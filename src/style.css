@@ -722,3 +722,11 @@ legend {
     gap: 6px;
   }
 }
+.credentials {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.credentials input {
+  font-size: 16px;
+}

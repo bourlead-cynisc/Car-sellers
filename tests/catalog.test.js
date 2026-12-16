@@ -105,3 +105,15 @@ test('ranges, decimal separators and invalid numbers', () => {
   ])
     assert.throws(() => number(k, v))
 })
+test('mixed case and Cyrillic table names survive serialization', () => {
+  for (const name of ['Cars', 'Машины', 'сars', 'cars', 'Авто_2026']) {
+    const config = { ...table, name }
+    const original = openCatalog(SQL, config, fixture)
+    const loaded = openCatalog(SQL, config, original.export())
+    assert.deepEqual(loaded.dump(), fixture)
+    loaded.close()
+    original.close()
+  }
+  for (const name of ['Brands', 'SQLITE_temp', 'a"b', '1cars', 'я'.repeat(32)])
+    assert.throws(() => openCatalog(SQL, { ...table, name }, fixture))
+})

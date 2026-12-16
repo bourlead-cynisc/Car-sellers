@@ -17,7 +17,7 @@ import {
   LockKeyhole,
 } from 'lucide'
 import { refs, openCatalog } from './catalog.js'
-import { connect } from './github.js'
+import { signIn, signOut, readCatalog, writeRow } from './cloud.js'
 import table from '../db/table.json'
 
 const $ = (s) => document.querySelector(s)
@@ -48,7 +48,7 @@ const plural = (n, forms) => n + ' ' + forms[new Intl.PluralRules('ru').select(n
 const modal = $('dialog')
 let SQL,
   db,
-  original,
+  offline = false,
   session,
   filter = {},
   page = 1,
@@ -92,10 +92,13 @@ function draw() {
   $('#body').innerHTML = options('body_types', filter.body_type_id, 'Все кузова')
   $('#q').value = filter.q || ''
   $('#login').innerHTML = session ? icon('LogOut') + esc(session.login) : icon('LogIn') + 'Войти'
-  $('#status').hidden = !session
-  $('#status').textContent = session?.save
-    ? 'Изменения сохраняются в GitHub отдельными коммитами.'
-    : 'Деморежим. Изменения действуют до выхода или перезагрузки.'
+  $('#status').hidden = !session && !offline
+  $('#status').textContent =
+    offline && !session
+      ? 'Нет связи с общей базой. Показана исходная копия каталога.'
+      : session?.editor
+        ? 'Изменения сохраняются в общей базе данных.'
+        : 'Деморежим. Изменения действуют до выхода или перезагрузки.'
   render()
 }
 function render() {
@@ -231,7 +234,7 @@ function dialog(title, content, submit, handler, back) {
     } catch (err) {
       error.textContent =
         err instanceof TypeError || err.name === 'TimeoutError'
-          ? 'Ошибка сети. Проверьте последний коммит перед повтором.'
+          ? 'Нет связи с базой. Обновите страницу перед повтором.'
           : err.message
     } finally {
       pending = false
@@ -242,29 +245,33 @@ function dialog(title, content, submit, handler, back) {
   if (!modal.open) modal.showModal()
   modal.scrollTop = 0
 }
-modal.onclose = () => { if (!modal.open) modal.replaceChildren() }
+modal.onclose = () => {
+  if (!modal.open) modal.replaceChildren()
+}
 modal.oncancel = (e) => {
   if (pending) e.preventDefault()
 }
 function access(next = () => modal.close()) {
   dialog(
     'Вход в каталог',
-    '<p>Для записи в общую базу нужен токен GitHub только для Car-sellers с правом Contents → Read and write.</p>' +
-      '<label>Токен GitHub<input type="password" required name="token" autocomplete="off" placeholder="github_pat_…" maxlength="255"></label>' +
-      '<p class="note">Токен остаётся в памяти вкладки до выхода. <a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new">Создать токен</a></p>' +
+    '<div class="credentials"><label>Логин<input name="login" required autocomplete="username" maxlength="32" autocapitalize="none" spellcheck="false" autofocus></label>' +
+      '<label>Пароль<input type="password" name="password" required autocomplete="current-password"></label></div>' +
       '<button class="primary wide" type="submit">' +
       icon('LockKeyhole') +
-      'Войти через GitHub</button><button class="wide" type="button" id="demo">' +
+      'Войти</button>' +
+      '<button class="wide" type="button" id="demo">' +
       icon('User') +
-      'Открыть деморежим</button><p class="note">В деморежиме можно менять данные без сохранения на GitHub.</p>',
+      'Открыть деморежим</button>' +
+      '<p class="note">После входа изменения сохраняются на всех устройствах. В деморежиме они видны только до перезагрузки страницы.</p>',
     null,
-    async ({ token }) => {
-      modal.querySelector('input').value = ''
-      const account = await connect(token.trim(), table)
+    async ({ login, password }) => {
+      modal.querySelector('[name=password]').value = ''
+      const account = await signIn(login, password)
       const live = openCatalog(SQL, table, account.data)
       db.close()
       db = live
-      session = account
+      offline = false
+      session = { login: account.login, editor: true }
       reset()
       next()
     },
@@ -275,27 +282,56 @@ function access(next = () => modal.close()) {
     next()
   }
 }
-function change(action, message, after = () => modal.close()) {
+function change(key, id = null, after = () => modal.close()) {
   return async (values) => {
     const copy = openCatalog(SQL, table, db.dump())
-    let commit
+    let live = copy
+    let stale = false
     try {
-      action(copy, values)
-      if (session.save) commit = await session.save(copy.dump(), message)
+      if (id != null) copy.remove(key, id)
+      else if (key === 'cars') copy.addCar(values)
+      else copy.addRef(key, values.name)
+      if (session.editor) {
+        let row
+        if (id == null) {
+          const { id: localId, ...payload } = copy.dump()[key].at(-1)
+          row = payload
+        }
+        await writeRow(key, id, row)
+        try {
+          live = openCatalog(SQL, table, await readCatalog())
+          copy.close()
+        } catch {
+          // A committed write must never be resubmitted after a failed refresh.
+          stale = true
+          offline = true
+          session = null
+          await signOut()
+        }
+      }
     } catch (e) {
       copy.close()
       throw e
     }
     db.close()
-    db = copy
-    if (message === 'Add car') {
+    db = live
+    if (key === 'cars' && id == null) {
       filter = {}
       $('#sort').value = 'id'
       page = Math.ceil(db.search().length / size)
     }
+    for (const k of refKeys) {
+      const [col] = refs[k]
+      if (filter[col] && !db.entries(k).some((r) => r.id == filter[col])) delete filter[col]
+    }
     draw()
+    if (stale) {
+      modal.close()
+      $('#status').textContent = 'Запись сохранена. Не удалось обновить каталог. Перезагрузите страницу.'
+      return
+    }
     after()
-    notify(commit ? 'Сохранено в GitHub · ' + commit : 'Деморежим · изменения применены')
+    notify(session.editor ? 'Сохранено в общей базе' : 'Деморежим · изменения применены')
   }
 }
 function select(k, required = false) {
@@ -387,7 +423,7 @@ function add() {
       fields +
       '</div><p class="note">Год, цену и объём можно оставить пустыми.</p>',
     'Добавить',
-    change((db, v) => db.addCar(v), 'Add car'),
+    change('cars'),
   )
 }
 function removeCar(id) {
@@ -399,10 +435,10 @@ function removeCar(id) {
     '<p>' +
       esc(car.brand + ' ' + car.name) +
       ' будет удалён из ' +
-      (session.save ? 'общей базы на GitHub.' : 'демонстрационной базы.') +
+      (session.editor ? 'общей базы данных.' : 'демонстрационной базы.') +
       '</p>',
     'Удалить',
-    change((db) => db.remove('cars', id), 'Remove car'),
+    change('cars', id),
   )
 }
 function books(key = 'brands') {
@@ -451,7 +487,7 @@ function books(key = 'brands') {
           'Добавить</button></div>'
         : '<button type="button" id="manage">Войти для изменений</button>'),
     null,
-    session ? change((db, v) => db.addRef(key, v.name), 'Add reference to ' + key, again) : null,
+    session ? change(key, null, again) : null,
   )
   if (!session) $('#manage').onclick = () => access(again)
   $('.tabs').onclick = (e) => {
@@ -463,13 +499,7 @@ function books(key = 'brands') {
     if (!id) return
     if (!session) return access(again)
     const r = db.entries(key).find((r) => r.id === id)
-    dialog(
-      'Удалить значение?',
-      '<p>' + esc(r.name) + '</p>',
-      'Удалить',
-      change((db) => db.remove(key, id), 'Remove reference from ' + key, again),
-      again,
-    )
+    dialog('Удалить значение?', '<p>' + esc(r.name) + '</p>', 'Удалить', change(key, id, again), again)
   }
 }
 function detail(id) {
@@ -495,25 +525,34 @@ function detail(id) {
 }
 async function start() {
   document.querySelectorAll('i[data-icon]').forEach((el) => (el.outerHTML = icon(el.dataset.icon)))
-  const [engine, response] = await Promise.all([
+  const [engine, data] = await Promise.all([
     initSqlJs(),
-    fetch('./catalog.sqlite', { cache: 'no-store' }),
+    readCatalog().catch(async () => {
+      offline = true
+      const response = await fetch('./catalog.sqlite', { cache: 'no-store' })
+      if (!response.ok) throw Error('База не найдена')
+      return new Uint8Array(await response.arrayBuffer())
+    }),
   ])
-  if (!response.ok) throw Error('База не найдена')
   SQL = engine
-  original = new Uint8Array(await response.arrayBuffer())
-  db = openCatalog(SQL, table, original)
+  db = openCatalog(SQL, table, data)
   $('h1').textContent = table.title
   document.title = table.title + ' · CarSellers'
   $('#login').onclick = () =>
     session
       ? dialog(
           'Выйти из каталога?',
-          session.save
-            ? '<p>Токен будет удалён из памяти вкладки.</p>'
+          session.editor
+            ? '<p>Изменения останутся в общей базе. Для редактирования потребуется снова войти.</p>'
             : '<p>Демонстрационные изменения будут сброшены.</p>',
           'Выйти',
-          () => location.reload(),
+          async () => {
+            try {
+              if (session.editor) await signOut()
+            } finally {
+              location.reload()
+            }
+          },
         )
       : access()
   $('#home').onclick = () => {
